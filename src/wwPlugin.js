@@ -121,6 +121,18 @@ export default {
                     popup_redirect_uri: popup,
                     popup_post_logout_redirect_uri: popup,
                 };
+            } else if (wwLib.editor?.openEmbeddedAuthPopup) {
+                const popup = window.location.origin + '/auth/preview/popup';
+                previewRedirects = {
+                    popup_redirect_uri: popup,
+                    popup_post_logout_redirect_uri: popup,
+                    popupNavigator: {
+                        prepare() {
+                            const window = wwLib.editor.openEmbeddedAuthPopup();
+                            return Promise.resolve({ navigate: ({ url }) => window.navigate(url), close: window.close });
+                        },
+                    },
+                };
             }
             /* wwEditor:end */
             this.client = new UserManager({
@@ -208,15 +220,21 @@ export default {
     },
     async loginWithPopup() {
         if (!this.client) throw new Error('Invalid OpenID Auth configuration.');
-
+        /* wwEditor:start */
+        const generation = this._loadGeneration;
+        /* wwEditor:end */
         await this.client.signinPopup();
+        /* wwEditor:start */
+        if (wwLib.editor?.openEmbeddedAuthPopup && generation !== this._loadGeneration) return;
+        /* wwEditor:end */
         const user = await this.fetchUser();
         /* wwFront:start */
         const pagePath = wwLib.wwPageHelper.getPagePath(this.settings.publicData.afterSignInPageId);
         wwLib.wwApp.goTo(pagePath);
         /* wwFront:end */
         /* wwEditor:start */
-        wwLib.wwApp.goTo(this.settings.publicData.afterSignInPageId);
+        if (!wwLib.editor?.openEmbeddedAuthPopup || generation === this._loadGeneration)
+            wwLib.wwApp.goTo(this.settings.publicData.afterSignInPageId);
         /* wwEditor:end */
         return user;
     },
@@ -227,13 +245,17 @@ export default {
     },
     async logoutWithPopup() {
         if (!this.client) throw new Error('Invalid OpenID Auth configuration.');
-
+        /* wwEditor:start */
+        const generation = this._loadGeneration;
+        /* wwEditor:end */
         try {
             await this.client.signoutPopup();
         } catch (err) {
             wwLib.wwLog.error(err);
         }
-
+        /* wwEditor:start */
+        if (wwLib.editor?.openEmbeddedAuthPopup && generation !== this._loadGeneration) return;
+        /* wwEditor:end */
         wwLib.wwVariable.updateValue(`${this.id}-user`, null);
         wwLib.wwVariable.updateValue(`${this.id}-isAuthenticated`, false);
 
