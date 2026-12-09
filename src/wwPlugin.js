@@ -123,13 +123,17 @@ export default {
                 };
             } else if (wwLib.editor?.openEmbeddedAuthPopup) {
                 const popup = window.location.origin + '/auth/preview/popup';
+                const legacyCallback = wwLib.editor.embeddedAuthCallback;
                 previewRedirects = {
-                    popup_redirect_uri: popup,
-                    popup_post_logout_redirect_uri: popup,
+                    popup_redirect_uri: legacyCallback?.(afterSignInPageId) || popup,
+                    popup_post_logout_redirect_uri: legacyCallback?.(afterNotSignInPageId) || popup,
                     popupNavigator: {
                         prepare() {
                             const window = wwLib.editor.openEmbeddedAuthPopup();
-                            return Promise.resolve({ navigate: ({ url }) => window.navigate(url), close: window.close });
+                            return Promise.resolve({
+                                navigate: ({ url }) => window.navigate(url),
+                                close: window.close,
+                            });
                         },
                     },
                 };
@@ -241,6 +245,9 @@ export default {
     async loginWithRedirect() {
         if (!this.client) throw new Error('Invalid OpenID Auth configuration.');
 
+        /* wwEditor:start */
+        if (wwLib.editor?.openEmbeddedAuthPopup) return this.loginWithPopup();
+        /* wwEditor:end */
         return await this.client.signinRedirect();
     },
     async logoutWithPopup() {
@@ -268,6 +275,9 @@ export default {
     },
     async logoutWithRedirect() {
         if (!this.client) throw new Error('Invalid OpenID Auth configuration.');
+        /* wwEditor:start */
+        if (wwLib.editor?.openEmbeddedAuthPopup) return this.logoutWithPopup();
+        /* wwEditor:end */
         try {
             await this.client.signoutRedirect();
         } catch (err) {

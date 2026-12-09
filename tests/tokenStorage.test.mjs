@@ -15,7 +15,7 @@ const clientId = 'test-client';
 const key = `oidc.user:${domain}:${clientId}`;
 const suffixes = ['', '.access_token', '.id_token', '.refresh_token', '.user_data'];
 
-async function setup(tokenStorage, initialCookies = {}, previewSession) {
+async function setup(tokenStorage, initialCookies = {}, previewSession, embedded = {}) {
     const cookies = new Map(Object.entries(initialCookies));
     const writes = [];
     const variables = new Map();
@@ -23,7 +23,7 @@ async function setup(tokenStorage, initialCookies = {}, previewSession) {
     const context = vm.createContext({
         window: { location: { origin: 'https://app.example.test' }, sessionStorage: previewSession },
         wwLib: {
-            editor: { isolatedCanvas: !!previewSession },
+            editor: { isolatedCanvas: !!previewSession, ...embedded.editor },
             manager: true,
             useBaseTag: () => false,
             wwLog: {
@@ -70,10 +70,30 @@ async function setup(tokenStorage, initialCookies = {}, previewSession) {
     await module.evaluate();
     const plugin = module.namespace.default;
     plugin.id = 'test-plugin';
-    plugin.settings = { publicData: { domain, clientId, tokenStorage, disableAutoRefresh: true } };
+    plugin.settings = {
+        publicData: { domain, clientId, tokenStorage, disableAutoRefresh: true, ...embedded.settings },
+    };
     await plugin._onLoad(plugin.settings);
     return { plugin, cookies, writes, variables, transactionStorage };
 }
+
+test('embedded OpenID sign-in and sign-out preserve their existing editor callback URLs', async () => {
+    const origin = 'https://project-editor.example.test';
+    const afterSignInPageId = '653dc380-a4f5-4db4-b289-3f490a224678';
+    const afterNotSignInPageId = 'd216c718-6bc9-4c97-8361-0f0b5ac82f80';
+    const { plugin } = await setup('memory', {}, new sdk.InMemoryWebStorage(), {
+        editor: { embeddedAuthCallback: page => origin + '/' + page, openEmbeddedAuthPopup() {} },
+        settings: { afterSignInPageId, afterNotSignInPageId },
+    });
+    assert.equal(plugin.client.settings.popup_redirect_uri, origin + '/' + afterSignInPageId);
+    assert.equal(plugin.client.settings.popup_post_logout_redirect_uri, origin + '/' + afterNotSignInPageId);
+    const called = [];
+    plugin.loginWithPopup = () => called.push('signin');
+    plugin.logoutWithPopup = () => called.push('signout');
+    await plugin.loginWithRedirect();
+    await plugin.logoutWithRedirect();
+    assert.deepEqual(called, ['signin', 'signout']);
+});
 
 function user(accessToken = 'test-access', padding = '') {
     return new sdk.User({
