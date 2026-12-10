@@ -16,20 +16,6 @@ export default {
     client: null,
     _loadGeneration: 0,
     /* wwEditor:start */
-    // The isolated callback document loads only this installed plugin. The SDK
-    // resolves the pending popup and validates the response in the project tab.
-    async completePreviewPopup(url, publicData) {
-        const client = new UserManager({
-            authority: publicData.domain,
-            client_id: publicData.clientId,
-            response_type: publicData.responseType || 'id_token',
-        });
-        const signin = await client.readSigninResponseState(url).catch(() => null);
-        if (signin?.state.request_type === 'si:p') return client.signinPopupCallback(url);
-        const signout = await client.readSignoutResponseState(url);
-        if (signout?.state?.request_type === 'so:p') return client.signoutPopupCallback(url);
-        throw new Error('This sign-in window has no pending request.');
-    },
     async onPreviewSettingsChanged(publicData) {
         await this._onLoad({ publicData });
         // A cleared issuer or client ID disconnects this preview. Old SDK
@@ -58,15 +44,11 @@ export default {
         );
     },
     async _initAuth() {
-        let response;
-        /* wwEditor:start */
-        response = wwLib.editor?.takePreviewAuthResponse?.();
-        /* wwEditor:end */
         try {
-            await this.client.signinCallback(response);
+            await this.client.signinCallback();
         } catch (err) {}
         try {
-            await this.client.signoutCallback(response);
+            await this.client.signoutCallback();
         } catch (err) {}
         await this.fetchUser();
     },
@@ -112,16 +94,7 @@ export default {
 
             let previewRedirects = {};
             /* wwEditor:start */
-            const previewReturn = wwLib.editor?.previewAuthReturn;
-            if (previewReturn) {
-                const popup = previewReturn('popup');
-                previewRedirects = {
-                    redirect_uri: previewReturn('signin', afterSignInPageId),
-                    post_logout_redirect_uri: previewReturn('signout', afterNotSignInPageId),
-                    popup_redirect_uri: popup,
-                    popup_post_logout_redirect_uri: popup,
-                };
-            } else if (wwLib.editor?.openEmbeddedAuthPopup) {
+            if (wwLib.editor?.openEmbeddedAuthPopup) {
                 const popup = window.location.origin + '/auth/preview/popup';
                 const legacyCallback = wwLib.editor.embeddedAuthCallback;
                 previewRedirects = {
