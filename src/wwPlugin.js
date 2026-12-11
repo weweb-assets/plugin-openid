@@ -3,7 +3,7 @@ import './components/Configuration/SettingsEdit.vue';
 import './components/Configuration/SettingsSummary.vue';
 import './components/Actions/UpdateTokens.vue';
 /* wwEditor:end */
-import { UserManager, WebStorageStateStore, InMemoryWebStorage } from 'oidc-client';
+import { UserManager, WebStorageStateStore, InMemoryWebStorage, Global } from 'oidc-client';
 import Cookies from 'js-cookie';
 
 function removeUserCookies(key) {
@@ -11,6 +11,46 @@ function removeUserCookies(key) {
         Cookies.remove(key + suffix, { path: '/' });
     }
 }
+
+/* wwEditor:start */
+// The canvas origin is not among the origins the project's provider allows. The SDK's discovery, key, token and
+// profile requests leave from the editor's origin instead, which the provider already allows, as before isolation.
+function editorRequests(pluginId) {
+    return class EditorRequest {
+        headers = {};
+        status = 0;
+        statusText = '';
+        responseText = '';
+        contentType = null;
+        open(method, url) {
+            this.method = method;
+            this.url = url;
+        }
+        setRequestHeader(name, value) {
+            this.headers[name] = value;
+        }
+        getResponseHeader(name) {
+            return name.toLowerCase() === 'content-type' ? this.contentType : null;
+        }
+        send(body) {
+            wwLib.editor
+                .providerFetch(pluginId, this.url, {
+                    method: this.method,
+                    headers: this.headers,
+                    body: body ?? undefined,
+                })
+                .then(async response => {
+                    this.status = response.status;
+                    this.statusText = response.statusText;
+                    this.contentType = response.headers.get('Content-Type');
+                    this.responseText = await response.text();
+                    this.onload?.();
+                })
+                .catch(() => this.onerror?.());
+        }
+    };
+}
+/* wwEditor:end */
 
 export default {
     client: null,
@@ -76,11 +116,12 @@ export default {
             const userKey = `oidc.user:${domain}:${clientId}`;
             if (userStorage) removeUserCookies(userKey);
             /* wwEditor:start */
-            // A credentialless canvas keeps the test app's session through frame
+            // The canvas keeps the test app's session in its own storage through frame
             // reloads in this tab. Switching to memory clears only this client.
             if (wwLib.editor?.isolatedCanvas) {
                 if (userStorage) window.sessionStorage.removeItem(userKey);
                 else userStorage = window.sessionStorage;
+                if (wwLib.editor.providerFetch) Global.setXMLHttpRequest(editorRequests(this.id));
             }
             /* wwEditor:end */
             const base = wwLib.useBaseTag() ? wwLib.getBaseTag().slice(0, -1) : '';
